@@ -1,0 +1,15 @@
+.git
+.github
+.idea
+.vscode
+.next
+out
+coverage
+dist
+docs
+node_modules
+.env*
+!.env.vps.example
+*.log
+*.tsbuildinfo
+.DS_Store

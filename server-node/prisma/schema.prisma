@@ -1,0 +1,14 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+// Chạy lệnh 'npx prisma db pull' để lấy schema từ DB hiện tại
+// Chạy lệnh 'npx prisma generate' để tạo client TypeScript

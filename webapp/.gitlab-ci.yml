@@ -1,0 +1,59 @@
+stages:
+  - test
+  - docker
+  - deploy
+
+variables:
+  IMAGE_SHA_TAG: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+  IMAGE_CHANNEL_TAG: "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-latest"
+  BUILD_PLATFORM: "linux/amd64"
+  NEXT_PUBLIC_API_BASE_URL_BUILD: "http://localhost:8080"
+
+test:
+  stage: test
+  tags:
+    - vps-shell-runner
+  script:
+    - yarn install --frozen-lockfile
+    - NEXT_PUBLIC_API_BASE_URL="$NEXT_PUBLIC_API_BASE_URL_BUILD" yarn lint
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "dev"'
+
+docker:build-push:
+  stage: docker
+  tags:
+    - vps-shell-runner
+  needs:
+    - test
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+    - docker buildx create --name lyspa-next-builder --driver docker-container --use || docker buildx use lyspa-next-builder
+    - docker buildx inspect --bootstrap
+    - docker buildx build --pull --platform "$BUILD_PLATFORM" -f Dockerfile --build-arg NEXT_PUBLIC_API_BASE_URL="$NEXT_PUBLIC_API_BASE_URL_BUILD" -t "$IMAGE_SHA_TAG" -t "$IMAGE_CHANNEL_TAG" --push .
+    - printf "LYSPA_NEXT_IMAGE=%s\n" "$IMAGE_CHANNEL_TAG" > deploy.env
+  artifacts:
+    reports:
+      dotenv: deploy.env
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "dev"'
+
+deploy:vps:
+  stage: deploy
+  tags:
+    - vps-shell-runner
+  needs:
+    - job: docker:build-push
+      artifacts: true
+  script:
+    - test -n "$VPS_ENV_FILE" || (echo "Missing VPS_ENV_FILE variable in GitLab CI/CD settings." && exit 1)
+    - printf "%s\n" "$VPS_ENV_FILE" > .env.vps
+    - grep -v '^LYSPA_NEXT_IMAGE=' .env.vps > .env.vps.tmp || true
+    - mv .env.vps.tmp .env.vps
+    - echo "LYSPA_NEXT_IMAGE=$LYSPA_NEXT_IMAGE" >> .env.vps
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+    - make vps-update VPS_ENV_FILE=.env.vps VPS_COMPOSE_FILE=docker-compose.vps.yml
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      when: manual
